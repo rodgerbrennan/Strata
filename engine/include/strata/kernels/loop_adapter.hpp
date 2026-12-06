@@ -58,7 +58,7 @@ struct LoopStep {
     bool save_anchor_after = false;    ///< true after prelude end (layer == core_start - 1)
     bool save_mprev_after = false;     ///< true after core_end - 1 on every pass
     bool run_workspace_entry = false;  ///< true before core_step == 0 on pass >= 1
-    bool run_cross_pass_mixer = false; ///< true before every core_step on pass >= 1
+    bool run_cross_pass_mixer = false; ///< true before every core_step on pass >= 1 that has a mixer (LoopAdapter::has_mixer)
     bool materialize_after = false;    ///< true if R must be materialized at end of this step
     bool pending_before = false;       ///< true if previous step left a deferred FFN write
 };
@@ -89,9 +89,22 @@ struct LoopAdapter {
                                    ///< LoRAs on the block outputs (scale 0.25), coda LoRA delta * (after </think> ? cd_omega[l] : 1)
     std::string coda_sel = "universal";  ///< "universal" | "compact" (coda_lora.<sel>.*)
     std::vector<float> coda_cd;    ///< meta.cd_omega, one per coda layer (host copy)
+    // gated_workspace with delta_rms_match (Looped-Qwen v3 / alesha-v3 checkpoints; sidecar mode "gated_workspace_rms"
+    // or "delta_rms_match": true): the workspace-entry and cross-pass-mixer deltas are rescaled per (token, stream) to
+    // the RMS of their reference (the anchor / the mixer input), and g_mix, gamma and delta_kappa are tanh-folded:
+    //   entry: R = a + tanh(g_state) * (s_hat - a) + tanh(g_mix) * rms_match(delta, a)
+    //   mixer: R = x + tanh(delta_kappa) * x + tanh(gamma) * rms_match(delta, x)
+    bool delta_rms = false;
+    /// Core steps that carry a cross-pass mixer (1) or skip it (0); empty = every step has one.  v3 checkpoints keep
+    /// mixers on a few core layers only (loop_config.mixer_layers); a step without one leaves R unchanged.
+    std::vector<uint8_t> mixer_mask;
 
     bool loaded() const { return is_loaded && num_passes >= 2; }
     int core_len() const { return core_end - core_start; }
+    bool has_mixer(int core_step) const {
+        if (mixer_mask.empty()) return true;
+        return core_step >= 0 && core_step < (int) mixer_mask.size() && mixer_mask[(size_t) core_step] != 0;
+    }
     int extra_passes() const { return loaded() ? (num_passes - 1) : 0; }
 
     /// Lookup pre-folded LoRA for `(pass, physical_layer, target)`. Returns null if absent.

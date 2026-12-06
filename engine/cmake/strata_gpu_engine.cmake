@@ -124,6 +124,15 @@ if(STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP)
   if(STRATA_WITH_LOOP_BUILD)   # the looped-core adapter (q4_lite only): its kernels and cuBLAS
     target_sources(strata_kernels PRIVATE src/kernels/cuda/loop_adapter.cu)
     target_link_libraries(strata_kernels PUBLIC ${_strata_gpu_blas_target})
+    if(STRATA_BUILD_TESTS AND STRATA_ENABLE_CUDA AND NOT STRATA_ENABLE_HIP)
+      # gated_workspace delta_rms_match + sparse mixers against a double-precision reference (skips without a CUDA card)
+      add_executable(loop_adapter_gpu_test src/kernels/loop_adapter_gpu_test.cu)
+      target_include_directories(loop_adapter_gpu_test PRIVATE include)
+      target_compile_features(loop_adapter_gpu_test PRIVATE cxx_std_17)
+      target_link_libraries(loop_adapter_gpu_test PRIVATE strata_kernels CUDA::cudart)
+      add_test(NAME loop_adapter_gpu_test COMMAND loop_adapter_gpu_test)
+      set_tests_properties(loop_adapter_gpu_test PROPERTIES SKIP_RETURN_CODE 77)
+    endif()
   endif()
   # Exact gfx1100 prompt scorer (PR1825 method port): optional standalone test,
   # also available where the published source omits tests/.
